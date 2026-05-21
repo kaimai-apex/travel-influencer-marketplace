@@ -1,0 +1,448 @@
+// Creator-first travel CRM — data model aligned with travel_creator_crm_PROJECT_SPEC.md
+// Every org-scoped query in application code must filter by organizationId.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TripStatus {
+  draft
+  published
+  sold_out
+  archived
+}
+
+enum LeadSource {
+  instagram
+  tiktok
+  youtube
+  website
+  whatsapp
+  email
+  manual
+  other
+}
+
+enum LeadStatus {
+  new
+  contacted
+  qualified
+  deposit_pending
+  booked
+  completed
+  lost
+}
+
+enum CommunicationChannel {
+  email
+  whatsapp
+  sms
+  manual_note
+  social_dm
+  system
+}
+
+enum CommunicationDirection {
+  inbound
+  outbound
+  internal
+}
+
+enum BookingStatus {
+  pending
+  deposit_paid
+  confirmed
+  cancelled
+  completed
+  refunded
+}
+
+enum PaymentType {
+  deposit
+  balance
+  full
+  refund
+}
+
+enum PaymentStatus {
+  pending
+  succeeded
+  failed
+  refunded
+}
+
+enum FormType {
+  inquiry
+  waitlist
+  booking_interest
+  general_contact
+}
+
+enum IntegrationProvider {
+  stripe
+  instagram
+  whatsapp
+  resend
+  posthog
+  mailchimp
+  google_calendar
+}
+
+enum IntegrationStatus {
+  connected
+  error
+  disconnected
+  pending
+}
+
+enum TaskStatus {
+  open
+  done
+  cancelled
+}
+
+model User {
+  id        String   @id @default(cuid())
+  /// Supabase Auth user id — links app profile to auth provider
+  authId    String?  @unique @map("auth_id")
+  email     String   @unique
+  fullName  String   @map("full_name")
+  avatarUrl String?  @map("avatar_url")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  ownedOrganizations Organization[]       @relation("OrganizationOwner")
+  memberships      OrganizationMember[]
+  leadNotes          LeadNote[]
+  assignedTasks      Task[]               @relation("TaskAssignee")
+}
+
+model Organization {
+  id              String   @id @default(cuid())
+  ownerUserId     String   @map("owner_user_id")
+  name            String
+  slug            String   @unique
+  businessType    String?  @map("business_type")
+  bio             String?
+  logoUrl         String?  @map("logo_url")
+  website         String?
+  defaultCurrency String   @default("usd") @map("default_currency")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  owner            User                 @relation("OrganizationOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  members          OrganizationMember[]
+  trips            Trip[]
+  contacts         Contact[]
+  leads            Lead[]
+  communications   Communication[]
+  bookings         Booking[]
+  payments         Payment[]
+  landingPages     LandingPage[]
+  formSubmissions  FormSubmission[]
+  integrations     Integration[]
+  tasks            Task[]
+}
+
+model OrganizationMember {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  role           String   @default("member")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model Trip {
+  id                 String      @id @default(cuid())
+  organizationId     String      @map("organization_id")
+  slug               String
+  title              String
+  shortDescription   String?     @map("short_description")
+  fullDescription    String?     @map("full_description") @db.Text
+  locationName       String?     @map("location_name")
+  country            String?
+  startDate          DateTime    @map("start_date") @db.Date
+  endDate            DateTime    @map("end_date") @db.Date
+  capacity           Int
+  priceTotal         Decimal     @map("price_total") @db.Decimal(12, 2)
+  depositAmount      Decimal     @map("deposit_amount") @db.Decimal(12, 2)
+  currency           String      @default("usd")
+  status             TripStatus  @default(draft)
+  featuredImageUrl   String?     @map("featured_image_url")
+  itinerarySummary   String?     @map("itinerary_summary") @db.Text
+  includedItems      String?     @map("included_items") @db.Text
+  excludedItems      String?     @map("excluded_items") @db.Text
+  guideNotes         String?     @map("guide_notes") @db.Text
+  whatsappCtaNumber  String?     @map("whatsapp_cta_number")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  faqs         TripFaq[]
+  media        TripMedia[]
+  leads        Lead[]
+  bookings     Booking[]
+  landingPages LandingPage[]
+  submissions  FormSubmission[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+}
+
+model TripFaq {
+  id        String @id @default(cuid())
+  tripId    String @map("trip_id")
+  question  String
+  answer    String @db.Text
+  sortOrder Int    @default(0) @map("sort_order")
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+}
+
+model TripMedia {
+  id        String @id @default(cuid())
+  tripId    String @map("trip_id")
+  mediaUrl  String @map("media_url")
+  altText   String? @map("alt_text")
+  sortOrder Int    @default(0) @map("sort_order")
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+}
+
+model Contact {
+  id               String   @id @default(cuid())
+  organizationId   String   @map("organization_id")
+  firstName        String   @map("first_name")
+  lastName         String?  @map("last_name")
+  email            String?
+  phone            String?
+  instagramHandle  String?  @map("instagram_handle")
+  whatsappNumber   String?  @map("whatsapp_number")
+  country          String?
+  notes            String?  @db.Text
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads        Lead[]
+  communications Communication[]
+  bookings     Booking[]
+
+  @@index([organizationId])
+  @@index([organizationId, email])
+}
+
+model Lead {
+  id               String      @id @default(cuid())
+  organizationId   String      @map("organization_id")
+  contactId        String      @map("contact_id")
+  tripId           String?     @map("trip_id")
+  source           LeadSource  @default(website)
+  status           LeadStatus  @default(new)
+  score            Int?
+  interestLevel    String?     @map("interest_level")
+  lastContactedAt  DateTime?   @map("last_contacted_at")
+  nextFollowUpAt   DateTime?   @map("next_follow_up_at")
+  utmSource        String?     @map("utm_source")
+  utmMedium        String?     @map("utm_medium")
+  utmCampaign      String?     @map("utm_campaign")
+  referrerUrl      String?     @map("referrer_url")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact        Contact         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  trip           Trip?           @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  notes          LeadNote[]
+  communications Communication[]
+  bookings       Booking[]
+  tasks          Task[]
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+}
+
+model LeadNote {
+  id           String   @id @default(cuid())
+  leadId       String   @map("lead_id")
+  authorUserId String   @map("author_user_id")
+  body         String   @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  lead   Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorUserId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+}
+
+model Communication {
+  id                 String                 @id @default(cuid())
+  organizationId     String                 @map("organization_id")
+  contactId          String?                @map("contact_id")
+  leadId             String?                @map("lead_id")
+  bookingId          String?                @map("booking_id")
+  channel            CommunicationChannel
+  direction          CommunicationDirection
+  subject            String?
+  body               String                 @db.Text
+  externalMessageId  String?                @map("external_message_id")
+  sentAt             DateTime?              @map("sent_at")
+  deliveredAt        DateTime?              @map("delivered_at")
+  createdAt          DateTime               @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  booking      Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([leadId])
+}
+
+model Booking {
+  id                String         @id @default(cuid())
+  organizationId    String         @map("organization_id")
+  tripId            String         @map("trip_id")
+  contactId         String         @map("contact_id")
+  leadId            String?        @map("lead_id")
+  bookingStatus     BookingStatus  @default(pending) @map("booking_status")
+  quantity          Int            @default(1)
+  totalAmount       Decimal        @map("total_amount") @db.Decimal(12, 2)
+  depositAmount     Decimal        @map("deposit_amount") @db.Decimal(12, 2)
+  balanceDueAmount  Decimal        @map("balance_due_amount") @db.Decimal(12, 2)
+  currency          String         @default("usd")
+  bookedAt          DateTime?      @map("booked_at")
+  confirmedAt       DateTime?      @map("confirmed_at")
+  cancelledAt       DateTime?      @map("cancelled_at")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  trip           Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  contact        Contact         @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  lead           Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  payments       Payment[]
+  communications Communication[]
+  tasks          Task[]
+
+  @@index([organizationId])
+  @@index([tripId])
+}
+
+model Payment {
+  id                      String        @id @default(cuid())
+  organizationId          String        @map("organization_id")
+  bookingId               String        @map("booking_id")
+  stripePaymentIntentId   String?       @unique @map("stripe_payment_intent_id")
+  stripeCheckoutSessionId String?       @unique @map("stripe_checkout_session_id")
+  amount                  Decimal       @db.Decimal(12, 2)
+  currency                String        @default("usd")
+  paymentType             PaymentType   @map("payment_type")
+  paymentStatus           PaymentStatus @default(pending) @map("payment_status")
+  paidAt                  DateTime?     @map("paid_at")
+  createdAt               DateTime      @default(now()) @map("created_at")
+  updatedAt               DateTime      @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  booking      Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@index([organizationId])
+}
+
+model LandingPage {
+  id                 String   @id @default(cuid())
+  organizationId     String   @map("organization_id")
+  tripId             String?  @map("trip_id")
+  slug               String
+  title              String
+  headline           String?
+  subheadline        String?
+  bodyJson           Json?    @map("body_json")
+  primaryCtaText     String   @default("Book now") @map("primary_cta_text")
+  secondaryCtaText   String?  @map("secondary_cta_text")
+  isPublished        Boolean  @default(false) @map("is_published")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  trip         Trip?          @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  submissions  FormSubmission[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+}
+
+model FormSubmission {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  landingPageId  String?  @map("landing_page_id")
+  tripId         String?  @map("trip_id")
+  contactId      String?  @map("contact_id")
+  formType       FormType @map("form_type")
+  payloadJson    Json     @map("payload_json")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  landingPage  LandingPage? @relation(fields: [landingPageId], references: [id], onDelete: SetNull)
+  trip         Trip?        @relation(fields: [tripId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+}
+
+model Integration {
+  id             String              @id @default(cuid())
+  organizationId String              @map("organization_id")
+  provider       IntegrationProvider
+  status         IntegrationStatus   @default(pending)
+  configJson     Json?               @map("config_json")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, provider])
+}
+
+model Task {
+  id             String     @id @default(cuid())
+  organizationId String     @map("organization_id")
+  leadId         String?    @map("lead_id")
+  bookingId      String?    @map("booking_id")
+  assignedUserId String?    @map("assigned_user_id")
+  title          String
+  description    String?    @db.Text
+  dueAt          DateTime?  @map("due_at")
+  status         TaskStatus @default(open)
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  booking      Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  assignee     User?        @relation("TaskAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+}
+
+/// Stripe webhook idempotency — never process the same event id twice
+model ProcessedWebhookEvent {
+  id          String   @id
+  provider    String   @default("stripe")
+  processedAt DateTime @default(now()) @map("processed_at")
+}
